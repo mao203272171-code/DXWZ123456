@@ -1,0 +1,97 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1798178876688,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798178876688,
+      "tag": "0002_items_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798188137066,
+      "tag": "0003_reminder_fields_repeat_advance_important",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798188659674,
+      "tag": "0004_email_reminder_settings_and_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798190268451,
+      "tag": "0005_add_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798193457280,
+      "tag": "0006_move_guizhou_items_to_place_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798193587113,
+      "tag": "0007_category_manual_flag_and_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798193681964,
+      "tag": "0008_dedupe_categories_merge_into_preset",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798193721565,
+      "tag": "0009_place_category_third_in_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798194630256,
+      "tag": "0010_last_year_tip_year",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798249969174,
+      "tag": "0011_fix_guo_liang_tian_parse",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798250196764,
+      "tag": "0012_banner_reminded_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798256405849,
+      "tag": "0013_owner_key_isolation",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,254 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light;
+  /* 清爽白卡 (B版): light grey ground, white cards, blue accent;
+     the star sky lives only at the fused top of the page. */
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface2: #eef2f8;
+  --text: #161a22;
+  --dim: #8a93a3;
+  --border: #e7ebf1;
+  --accent: #2b6bff;
+  --on-accent: #ffffff;
+  --blue: #2b6bff;
+  --blue-tint: #eaf1ff;
+  --gold: #d9a93f;
+  --cinnabar: #e5484d;
+  --radius: 22px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+html, body {
+  overflow-x: clip;
+}
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--bg);
+}
+
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inputs: thin blue focus line, never the browser's heavy grey box. */
+input:focus, textarea:focus {
+  outline: none;
+  border-color: rgba(43, 107, 255, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(43, 107, 255, 0.14);
+}
+
+@keyframes focus-done-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+.focus-done {
+  animation: focus-done-pulse 0.9s ease-in-out infinite;
+}
+
+/* Rotating placeholder in the floating capture bar: slow, gentle fade. */
+@keyframes placeholder-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.placeholder-fade {
+  animation: placeholder-in 0.7s ease both;
+}
+
+/* Capture sheet rising from the bottom. */
+@keyframes sheet-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sheet-up {
+  animation: sheet-up 0.28s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+@keyframes bubble-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.bubble-in {
+  animation: bubble-in 0.35s ease both;
+}
+
+/* Star-sky card: item stars breathe slowly; new/search stars flash a ring. */
+@keyframes star-breathe {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.85; }
+}
+.star-breathe { animation: star-breathe 4.5s ease-in-out infinite; }
+@keyframes star-overdue {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.star-overdue { animation: star-overdue 2.6s ease-in-out infinite; }
+@keyframes star-ring {
+  0% { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+.star-ring { animation: star-ring 1.5s ease-out infinite; }
+@keyframes star-born {
+  0% { transform: scale(0.2); opacity: 0; }
+  35% { transform: scale(2.4); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.star-born { animation: star-born 1.6s ease-out both; }
+@keyframes star-complete {
+  0% { transform: scale(1); opacity: 1; }
+  30% { transform: scale(2.8); opacity: 1; }
+  100% { transform: scale(0.5); opacity: 0.25; }
+}
+.star-complete { animation: star-complete 1.4s ease-out both; }
+
+/* Kind-switch pulse in the sky: tapping 今天/近期/以后 makes that
+   kind's stars flare once — scale up, twinkle, a halo ring spreads —
+   then settle back to their fixed size/brightness. One-shot (~0.9s,
+   staggered via inline animation-delay), transform and opacity only,
+   so it never repaints or refreshes the page. */
+@keyframes kind-pulse {
+  0% { transform: scale(0.7); opacity: 0.5; }
+  35% { transform: scale(1.9); opacity: 1; }
+  55% { transform: scale(1.3); opacity: 0.9; }
+  75% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.kind-pulse { animation: kind-pulse 0.9s ease-out both; }
+@keyframes kind-ring {
+  0% { transform: scale(0.4); opacity: 0.85; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+/* Base opacity 0: with animation off (reduced motion) no ring shows. */
+.kind-ring { opacity: 0; animation: kind-ring 0.9s ease-out both; }
+
+/* Below-sky pulse （今天/近期/以后 modules): 用户 asked the big
+   spreading circle gone — list-row icon circles and section-header
+   dots only swell a little and glow softly (currentColor, set
+   translucent inline), staying inside their own footprint, no ring,
+   nothing for the card to clip. Fill is backwards only, so after
+   the flare the resting shadow returns untouched. */
+@keyframes soft-pulse {
+  0% { transform: scale(0.92); opacity: 0.75; box-shadow: 0 0 0 0 transparent; }
+  35% { transform: scale(1.16); opacity: 1; box-shadow: 0 0 10px 2px currentColor; }
+  60% { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 transparent; }
+}
+.soft-pulse { animation: soft-pulse 0.9s ease-out backwards; }
+
+/* Review page: sections rise in once, staggered by inline delay;
+   week bars grow from the baseline. Transform/opacity only. */
+@keyframes review-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.review-in { animation: review-in 0.45s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+@keyframes bar-grow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+.bar-grow { transform-origin: bottom; animation: bar-grow 0.55s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+
+/* Star sky is a 2D pan plane fused into the page top (transform-driven,
+   touch-action:none in App.tsx); no scroller styles needed.
+   每一年是一片星空： switching year swaps the whole sheet — the new
+   sky fades and slides in from the direction of time (--sheet-from
+   set inline: later year from the right, earlier from the left). */
+@keyframes sky-sheet-in {
+  from { opacity: 0; transform: translateX(var(--sheet-from, 44px)) scale(0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+.sky-sheet-in { animation: sky-sheet-in 0.45s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+
+/* Badge detail sheet: rises from the bottom; the big badge glows
+   softly once it lands, and switching badge cross-fades its body. */
+@keyframes badge-sheet-up {
+  from { opacity: 0; transform: translateY(48px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.badge-sheet-up { animation: badge-sheet-up 0.38s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+@keyframes badge-glow {
+  0% { transform: scale(0.86); opacity: 0.4; }
+  55% { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.badge-glow { animation: badge-glow 0.7s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+@keyframes badge-swap {
+  from { opacity: 0; transform: translateX(var(--badge-from, 26px)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.badge-swap { animation: badge-swap 0.32s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+
+/* Sky height: 56dvh normally, 100dvh fullscreen, ~350ms ease. */
+.sky-height {
+  transition: height 0.35s cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-height { transition: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-done, .placeholder-fade, .sheet-up, .bubble-in,
+  .star-breathe, .star-overdue, .star-ring, .star-born, .star-complete,
+  .kind-pulse, .kind-ring, .soft-pulse, .review-in, .bar-grow,
+  .sky-sheet-in, .badge-sheet-up, .badge-glow, .badge-swap { animation: none; }
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* Widget follows the host surface: on dark, text flips light even though
+   the page itself is the light white-card style. */
+html[data-hatch-view="widget"][data-hatch-color-scheme="dark"] {
+  --text: #f5f7fc;
+  --dim: rgba(255, 255, 255, 0.62);
+  --border: rgba(255, 255, 255, 0.16);
+  --surface: #161c26;
+  --accent: #7aa5ff;
+  --space-surface: #161c26;
+  --space-muted: rgba(255, 255, 255, 0.62);
+  --space-border: rgba(255, 255, 255, 0.16);
+  --space-accent: #7aa5ff;
+}
+
+/* Widget on a light host surface: dark text, matching the page. */
+html[data-hatch-view="widget"]:not([data-hatch-color-scheme="dark"]) {
+  --text: #161a22;
+  --dim: #5b6577;
+  --border: rgba(22, 26, 34, 0.14);
+  --surface: #ffffff;
+  --accent: #2b6bff;
+  --space-surface: #ffffff;
+  --space-muted: #5b6577;
+  --space-border: rgba(22, 26, 34, 0.14);
+  --space-accent: #2b6bff;
+}

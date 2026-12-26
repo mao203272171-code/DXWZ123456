@@ -1,0 +1,13 @@
+{
+  "description": "注意力助手试用版：随手记下怕忘的事，星空按今天、近期、以后整理，旧事项会重新浮现。初始为空，每位打开的人只看到自己的事项。",
+  "entry": "client/dist/index.html",
+  "name": "注意力助手试用版",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "zhu-yi-li-zhu-shou-shi-yong-ban",
+  "targets": [
+    "mobile",
+    "desktop",
+    "widget"
+  ]
+}
