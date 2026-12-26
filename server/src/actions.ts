@@ -3,7 +3,7 @@
 // All day boundaries are Asia/Shanghai (UTC+8, no DST).
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
 import * as schema from "./schema";
 
 /* Trial copy shared with friends: every row belongs to whoever
@@ -765,6 +765,34 @@ export const Actions = {
         parsed.category = classified.category;
         categoryMethod = classified.method;
         categoryManual = 0;
+      }
+      /* Idempotency net: one tap once produced two identical records
+         (a double-fired submit / retried request reaching the server
+         twice). An identical open item created moments ago is that
+         same tap arriving again — return it instead of inserting a
+         twin. Deliberately re-recording the same words later (past
+         the window) still creates a new item. */
+      const [twin] = await db
+        .select()
+        .from(schema.items)
+        .where(
+          and(
+            eq(schema.items.ownerKey, key),
+            eq(schema.items.raw, args.text.trim()),
+            eq(schema.items.title, parsed.title),
+            eq(schema.items.pool, parsed.pool),
+            eq(schema.items.status, "open"),
+            parsed.scheduledAt === null
+              ? isNull(schema.items.scheduledAt)
+              : eq(schema.items.scheduledAt, parsed.scheduledAt),
+            gte(schema.items.createdAt, now - 30_000),
+          ),
+        )
+        .orderBy(asc(schema.items.id))
+        .limit(1);
+      if (twin) {
+        ctx.invalidateQueries();
+        return { item: serialize(twin), categoryMethod };
       }
       const [row] = await db
         .insert(schema.items)

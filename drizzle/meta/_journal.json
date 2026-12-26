@@ -92,6 +92,13 @@
       "when": 1798256405849,
       "tag": "0013_owner_key_isolation",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798266500873,
+      "tag": "0014_dedupe_identical_open_items",
+      "breakpoints": true
     }
   ]
 }

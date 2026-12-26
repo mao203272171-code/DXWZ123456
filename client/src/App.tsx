@@ -881,6 +881,12 @@ export function App() {
   const [voiceNote, setVoiceNote] = useState("");
   const [listening, setListening] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  /* Synchronous twin of `submitting`: state updates land on the next
+     render, so two submit fires in the same tick (Enter keydown +
+     form submit, a synthesized second click) both saw
+     submitting=false and each created an item — 用户 tapped once and
+     got two identical records. The ref flips immediately. */
+  const submittingRef = useRef(false);
   const captureRef = useRef<HTMLTextAreaElement>(null);
   /* Whether opening the capture sheet should also raise the keyboard.
      Set by openSheet per entry point (capsule tap yes, voice no). */
@@ -1319,7 +1325,8 @@ export function App() {
   const submitCapture = async (e?: FormEvent) => {
     e?.preventDefault();
     const text = capture.trim();
-    if (!text || submitting) return;
+    if (!text || submittingRef.current) return;
+    submittingRef.current = true;
     const wasManual = manual;
     /* Manual choices are the three sections (+未定时间); map them onto the
        stored pools so the item lands in the section the user picked:
@@ -1384,6 +1391,7 @@ export function App() {
       wantKeyboardRef.current = true;
       setSheetOpen(true);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -9299,6 +9307,9 @@ function FocusOverlay({
   const [finished, setFinished] = useState(false);
   const [idea, setIdea] = useState("");
   const [ideaNote, setIdeaNote] = useState("");
+  const [ideaSending, setIdeaSending] = useState(false);
+  /* Same synchronous double-submit guard as the capture sheet. */
+  const ideaSendingRef = useRef(false);
   const endRef = useRef(Date.now() + 25 * 60_000);
 
   useEffect(() => {
@@ -9338,13 +9349,18 @@ function FocusOverlay({
   const submitIdea = async (e: FormEvent) => {
     e.preventDefault();
     const text = idea.trim();
-    if (!text) return;
+    if (!text || ideaSendingRef.current) return;
+    ideaSendingRef.current = true;
+    setIdeaSending(true);
     try {
       await onCapture(text);
       setIdea("");
       setIdeaNote("已收进「以后」，继续专注。");
     } catch {
       setIdeaNote("没收进去，再试一次。");
+    } finally {
+      ideaSendingRef.current = false;
+      setIdeaSending(false);
     }
   };
 
@@ -9450,9 +9466,9 @@ function FocusOverlay({
             <button
               type="submit"
               aria-label="收进来"
-              disabled={!idea.trim()}
+              disabled={!idea.trim() || ideaSending}
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${
-                idea.trim() ? "bg-[#2B6BFF] active:opacity-85" : "bg-[#C9DBFF]"
+                idea.trim() && !ideaSending ? "bg-[#2B6BFF] active:opacity-85" : "bg-[#C9DBFF]"
               }`}
             >
               <ArrowUpIcon />
