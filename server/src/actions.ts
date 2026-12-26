@@ -933,14 +933,15 @@ export const Actions = {
         args.scheduledAt !== null
           ? startOfToday(args.scheduledAt) + 9 * 3600_000
           : null;
-      // A repeating reminder always needs a next time to repeat from.
-      if (args.repeat !== "none" && sched === null) sched = dayAt(now, 1, 9, 0);
+      /* 以后（不设日期）与重复不能同时成立：显式清掉日期时取消重复，
+         落到以后段，绝不悄悄改成明天。 */
+      const repeat = sched === null ? ("none" as Repeat) : args.repeat;
       const pool: Pool =
         sched !== null
           ? sched <= endOfToday(now)
             ? "today"
             : "inbox"
-          : row.pool === "someday"
+          : args.repeat !== "none" || row.pool === "someday"
             ? "someday"
             : "inbox";
       // Absent category keeps the stored one — never re-guessed.
@@ -954,7 +955,7 @@ export const Actions = {
           scheduledAt: sched,
           pool,
           remindAdvanceMinutes: 0,
-          repeat: args.repeat,
+          repeat,
           emailRemindedAt: null,
           emailOverdueAt: null,
           important: args.important ? 1 : 0,
@@ -1016,19 +1017,11 @@ export const Actions = {
           })
           .where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       } else {
-        const [row] = await db.select().from(schema.items).where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
-        /* 恢复到今天 means today: a future-dated completion restored
-           with its old date landed back in 近期/以后, not today. */
-        const sched =
-          row?.scheduledAt !== null &&
-          row?.scheduledAt !== undefined &&
-          row.scheduledAt >= startOfToday(now) &&
-          row.scheduledAt <= endOfToday(now)
-            ? row.scheduledAt
-            : dayAt(now, 0, 9, 0);
+        /* 恢复只改状态：原日期与归属原样保留，不丢日期、不落错段
+           （未来日期回近期/以后，未定回以后，逾期回今天段）。 */
         await db
           .update(schema.items)
-          .set({ status: "open", completedAt: null, pool: "today", scheduledAt: sched, updatedAt: now })
+          .set({ status: "open", completedAt: null, updatedAt: now })
           .where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       }
       ctx.invalidateQueries();
@@ -1053,17 +1046,13 @@ export const Actions = {
       if (args.id !== null) {
         const row = rows.find((r) => r.id === args.id);
         if (!row) return { ok: false, message: "这件事已经不在了" };
-        /* Focusing a future item must not erase its date. */
-        const sched = row.scheduledAt;
-        const pool: Pool =
-          sched !== null
-            ? sched <= endOfToday(now)
-              ? "today"
-              : "inbox"
-            : "today";
+        if (row.status === "done")
+          return { ok: false, message: "已完成的事不能专注，先恢复再专注" };
+        /* 专注只标记当前件：日期与归属不动，未来/未定事项不被
+           拽到今天、不丢日期。 */
         await db
           .update(schema.items)
-          .set({ isCurrent: 1, pool, scheduledAt: sched, status: "open", updatedAt: now })
+          .set({ isCurrent: 1, updatedAt: now })
           .where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       }
       ctx.invalidateQueries();
@@ -1081,7 +1070,10 @@ export const Actions = {
       const now = Date.now();
       const [row] = await db.select().from(schema.items).where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       if (!row) return { ok: false, message: "这件事已经不在了" };
+      if (row.status === "done")
+        return { ok: false, message: "已完成的事不能移动，先恢复再移动" };
       if (args.pool === "today") {
+        /* 移到今天就落今天的日期（已是今天则保留），不变成无日期。 */
         const sched =
           row.scheduledAt !== null &&
           row.scheduledAt >= startOfToday(now) &&
@@ -1131,6 +1123,8 @@ export const Actions = {
       const now = Date.now();
       const [row] = await db.select().from(schema.items).where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       if (!row) return { ok: false, message: "这件事已经不在了" };
+      if (row.status === "done")
+        return { ok: false, message: "已完成的事不能延后，先恢复再延后" };
       let sched: number;
       if (args.kind === "hour") {
         const base = row.scheduledAt !== null && row.scheduledAt > now ? row.scheduledAt : now;
@@ -1213,9 +1207,8 @@ export const Actions = {
       const rows = await db.select().from(schema.items).where(eq(schema.items.ownerKey, key));
       const row = rows.find((r) => r.id === args.id);
       if (!row) return { ok: false, message: "这件事已经不在了" };
-      if (row.status === "done") {
+      if (row.status === "done")
         return { ok: false, message: "已完成的事不能星标置顶，先恢复再置顶" };
-      }
       if (row.starred === 1) {
         await db.update(schema.items).set({ starred: 0, updatedAt: now }).where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
         ctx.invalidateQueries();
@@ -1225,7 +1218,7 @@ export const Actions = {
          so a later item pins inside 以后 instead of jumping to today. */
       await db
         .update(schema.items)
-        .set({ starred: 1, status: "open", updatedAt: now })
+        .set({ starred: 1, updatedAt: now })
         .where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       ctx.invalidateQueries();
       return { ok: true, message: null };
@@ -1441,13 +1434,7 @@ export const Actions = {
   updateSettings: defineAction({
     description: "保存邮箱提醒与提醒偏好设置（只更新传入的字段）。",
     request: z.object({
-      // Empty string clears the address; anything else must be an email.
-      email: z
-        .string()
-        .trim()
-        .max(120)
-        .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "邮箱格式不对")
-        .optional(),
+      email: z.union([z.literal(""), z.string().trim().email("邮箱格式不对").max(120)]).optional(),
       dueEmail: z.boolean().optional(),
       advanceEmail: z.boolean().optional(),
       dailySummary: z.boolean().optional(),
@@ -1464,12 +1451,13 @@ export const Actions = {
     async handler(ctx, args) {
       const key = ownerKey(ctx);
       const db = ctx.db<typeof schema>();
-      const existing = await ensureSettings(ctx, key);
-      const nextEmail = args.email !== undefined ? args.email : existing.email;
-      if (args.dailySummary && !nextEmail) {
-        throw new Error("先填收件邮箱，再开启每日汇总");
-      }
+      const current = await ensureSettings(ctx, key);
+      /* 无邮箱不能开每日汇总；清空邮箱同时关掉汇总。 */
+      const nextEmail = args.email !== undefined ? args.email : current.email;
+      if (args.dailySummary === true && !nextEmail)
+        throw new Error("先填收件邮箱，才能开启每日汇总");
       const patch: Partial<SettingsRow> = { updatedAt: Date.now() };
+      if (args.email === "") patch.dailySummary = 0;
       if (args.email !== undefined) patch.email = args.email;
       if (args.dueEmail !== undefined) patch.dueEmail = args.dueEmail ? 1 : 0;
       if (args.advanceEmail !== undefined) patch.advanceEmail = args.advanceEmail ? 1 : 0;
@@ -1500,7 +1488,7 @@ export const Actions = {
       const key = ownerKey(ctx);
       const db = ctx.db<typeof schema>();
       const prefs = await ensureSettings(ctx, key);
-      if (!prefs.email) throw new Error("先填收件邮箱，再发测试邮件");
+      if (!prefs.email) throw new Error("先填收件邮箱，才能发送测试邮件");
       /* One pending test mail at a time: repeated taps used to queue
          duplicates that later burned the daily send quota. */
       const pending = await db

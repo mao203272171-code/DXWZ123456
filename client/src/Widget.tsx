@@ -63,18 +63,20 @@ export function Widget() {
             label="今天别忘了"
             value={`${today.length} 件`}
             caption={
-              compact
-                ? next.title
-                : `下一件：${next.title}${
+              <span style={{ display: "block", whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.3 }}>
+                {compact
+                  ? `${next.title} · 今天`
+                  : `下一件：${next.title}${
                     next.scheduledAt !== null
                       ? ` · ${rel(next.scheduledAt, now)}`
                       : ""
-                  }${next.repeat !== "none" ? ` · ${next.repeat === "daily" ? "每天" : next.repeat === "weekly" ? "每周" : "每月"}` : ""}${overdue > 0 ? ` · 逾期 ${overdue} 件` : ""}`
+                  }${next.repeat !== "none" ? ` · ${next.repeat === "daily" ? "每天" : next.repeat === "weekly" ? "每周" : "每月"}` : ""}${overdue > 0 ? ` · 逾期 ${overdue} 件` : ""}`}
+              </span>
             }
             tone={overdue > 0 ? "alert" : undefined}
             rows={today
               .filter((i) => i.id !== next.id)
-              .slice(0, 4)
+              .slice(0, 3)
               .map((i) => ({
                 id: String(i.id),
                 title: i.title,
@@ -86,11 +88,13 @@ export function Widget() {
             label="今天别忘了"
             value="0 件"
             caption={
-              recentNext && recentNext.scheduledAt !== null
-                ? compact
-                  ? `近期 ${recentNext.title}`
-                  : `近期：${recentNext.title} · ${rel(recentNext.scheduledAt, now)}`
-                : "打开记下来，别忘了"
+              <span style={{ display: "block", whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.3 }}>
+                {recentNext && recentNext.scheduledAt !== null
+                  ? compact
+                    ? `近期 ${recentNext.title}`
+                    : `近期：${recentNext.title} · ${rel(recentNext.scheduledAt, now)}`
+                  : "打开记下来，别忘了"}
+              </span>
             }
           />
         )}

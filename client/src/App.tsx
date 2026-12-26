@@ -450,12 +450,17 @@ function Sparkle({ size = 30, color = "#ffffff" }: { size?: number; color?: stri
    Every label sits to the RIGHT of its star （星左标签右， one direction
    everywhere), so slots keep stars left-of-center to right-of-center
    and the labels fill the rest of the zone width. */
-/* Cluster stride in zone units: each 今天/近期/以后 cluster is one
-   zone wide, with ~1/3 screen of open sky between clusters so two
-   neighbouring constellations never crowd each other (用户: 两块距离
-   太近）. An empty kind still takes no cluster — the ones behind it
-   slide up, just keeping this breathing gap. */
-const ZONE_STRIDE = 1.34;
+/* Cluster stride in zone units: the fixed center-to-center
+   distance between neighbouring 今天/近期/以后 clusters, so
+   sliding to the next kind always crosses the same proportion
+   of a screen. 用户 kept asking for them closer — 间距还是有点大
+   at 1.34, 还远 at 1.2 and again at 1.06 — then 再拉近三分之一，
+   so the stride is 1.06 × 2/3 ≈ 0.71: clusters now sit well
+   inside one screen of each other and their outer stars share
+   the same patch of sky, separated by colour and grouping
+   rather than open space. An empty kind still takes no
+   cluster — the ones behind it slide up, keeping this stride. */
+const ZONE_STRIDE = 0.71;
 const zoneUnits = (n: number) => (n - 1) * ZONE_STRIDE + 1;
 
 function starPositions(
@@ -469,11 +474,14 @@ function starPositions(
      回顾 fits nearer 0.8, so its labels reserve less plane width and
      the gold stars can spread across the zone instead of one column. */
   designZoom = 0.55,
-): Map<number, { x: number; y: number; labelLeft: boolean }> {
+): Map<number, { x: number; y: number; labelLeft: boolean; w: number }> {
   type Rect = { x0: number; x1: number; y0: number; y1: number };
   const placed: Array<{ x: number; y: number }> = [];
   const rects: Rect[] = [];
-  const out = new Map<number, { x: number; y: number; labelLeft: boolean }>();
+  const out = new Map<
+    number,
+    { x: number; y: number; labelLeft: boolean; w: number }
+  >();
   const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
   /* Constellation slots alternate left/right across the whole zone
      width and stagger down its height, so a cluster spreads
@@ -586,7 +594,9 @@ function starPositions(
     }
     placed.push(best);
     if (labeled) rects.push(rectOf(best.x, best.y));
-    out.set(it.id, best);
+    /* w = visual width right of the star (gap + label), so callers
+       can center the whole cluster, labels included. */
+    out.set(it.id, { ...best, w: labeled ? 0.031 + labelW : 0 });
   }
   return out;
 }
@@ -1784,7 +1794,7 @@ export function App() {
             onRestore={(item) =>
               run(
                 () => api.completeItem({ id: item.id, done: false }),
-                `已恢复到今天：${item.title}`,
+                `已恢复：${item.title}`,
               )
             }
             onGoHome={() => switchTab("home")}
@@ -3005,7 +3015,10 @@ function ReviewSky({
     (scale = 1) => {
       const pts = sheetItems
         .map((i) => positions.get(i.id))
-        .filter((p): p is { x: number; y: number; labelLeft: boolean } => !!p);
+        .filter(
+          (p): p is { x: number; y: number; labelLeft: boolean; w: number } =>
+            !!p,
+        );
       if (pts.length === 0) {
         return clampView({
           x: size.w / 2 - (planeW / 2) * scale,
@@ -4015,7 +4028,7 @@ function ReviewSky({
               </div>
               <button
                 type="button"
-                aria-label={`恢复到今天：${selected.title}`}
+                aria-label={`恢复：${selected.title}`}
                 onClick={() => {
                   onRestore(selected);
                   setSelectedId(null);
@@ -4025,7 +4038,7 @@ function ReviewSky({
                   background: "linear-gradient(135deg,#FFE9A8,#F0C75E 55%,#D9A93F)",
                 }}
               >
-                恢复到今天
+                恢复
               </button>
             </section>
           </div>,
@@ -5234,16 +5247,9 @@ function MePage({
   };
   const saveEmail = () => {
     const v = email.trim();
-    /* Empty = clear the address (and switch the summary off with it,
-       so 已开启 never claims mail is going nowhere). */
-    if (!v) {
-      setEmailError("");
-      setEmailDirty(false);
-      setEmailEditing(false);
-      save({ email: "", dailySummary: false });
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+    /* Empty clears the address (and the server turns the daily
+       summary off with it); a non-empty value must look like mail. */
+    if (v !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
       setEmailError("邮箱格式不对，检查一下再保存。");
       return;
     }
@@ -5283,7 +5289,7 @@ function MePage({
   };
   /* Only the daily-summary switch is shown (date-only reminders);
      legacy due/advance/overdue flags must not claim 已开启. */
-  const anyEmailOn = !!(settings && settings.dailySummary);
+  const anyEmailOn = !!(settings && settings.dailySummary && settings.email);
   const statCols = [
     { label: "今天", value: stats.today, dot: "#101C3E" },
     { label: "近期", value: stats.recent, dot: "#6EA8FF" },
@@ -5423,17 +5429,17 @@ function MePage({
               icon={<SunriseIcon size={15} />}
               tint="#FBF3DF"
               color="#C9932B"
-              checked={settings.dailySummary}
+              checked={settings.dailySummary && !!settings.email}
               onChange={(v) => {
                 if (v && !settings.email) {
+                  setEmailError("先填收件邮箱，才能开启每日汇总。");
                   setEmailEditing(true);
-                  setEmailError("先填收件邮箱，再开启每日汇总。");
                   return;
                 }
                 save({ dailySummary: v });
               }}
             />
-            {settings.dailySummary && (
+            {settings.dailySummary && settings.email && (
               <div className="flex min-h-[50px] items-center gap-3 border-b border-[#F0F2F6] py-2.5">
                 <IconCircle tint="#F3F5F8" color="#8A93A3">
                   <ClockIcon size={15} />
@@ -5465,7 +5471,7 @@ function MePage({
           <button
             type="button"
             aria-label="发送测试邮件"
-            disabled={testing}
+            disabled={testing || !settings?.email}
             onClick={() => {
               setTesting(true);
               void onTestEmail()
@@ -5790,8 +5796,8 @@ const StarCard = memo(function StarCard({
        takes no space: the clusters behind it slide up to fill the
        gap （近期 empty → 以后 slides up beside 今天； 今天 empty →
        近期 takes 今天's place, 以后 follows), and spread back out
-       when it gains an item — always keeping ZONE_STRIDE's ~1/3
-       screen of open sky between clusters. The 未定 sheet is a
+       when it gains an item — always keeping ZONE_STRIDE's fixed
+       center-to-center proportion between clusters. The 未定 sheet is a
        single 以后 cluster. Positions are in zone units:
        x = zone index × ZONE_STRIDE + local x, uncompressed — the
        slots themselves are the cluster, and squeezing them toward
@@ -5879,8 +5885,36 @@ const StarCard = memo(function StarCard({
               scheduledAt: null,
             }]
           : [];
-      for (const [id, pos] of starPositions([...shown, ...badge])) {
-        positions.set(id, { ...pos, x: zi * ZONE_STRIDE + pos.x });
+      const placedStars = starPositions([...shown, ...badge]);
+      /* Center each cluster's visual box (stars + labels) on its
+         zone center, so sliding between 今天/近期/以后 always
+         crosses the same fixed proportion — one ZONE_STRIDE,
+         center to center — whatever the counts. Without this a
+         one-star 今天 sits left-of-center in its zone while fuller
+         clusters fill theirs, and the 今天→近期 gap reads wider
+         than 近期→以后 (用户, 2026-12-26). The shift stays inside
+         the zone; a box wider than the zone just centers and
+         spills evenly toward its neighbours. */
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const pos of placedStars.values()) {
+        lo = Math.min(lo, pos.x);
+        hi = Math.max(hi, pos.x + pos.w);
+      }
+      let shift = 0;
+      if (Number.isFinite(lo)) {
+        const want = 0.5 - (lo + hi) / 2;
+        shift =
+          hi - lo <= 0.966
+            ? Math.max(0.03 - lo, Math.min(0.996 - hi, want))
+            : want;
+      }
+      for (const [id, pos] of placedStars) {
+        positions.set(id, {
+          x: zi * ZONE_STRIDE + pos.x + shift,
+          y: pos.y,
+          labelLeft: pos.labelLeft,
+        });
       }
     });
     const visibleOrdered = ordered.filter((i) => visibleIds.has(i.id));
@@ -6001,10 +6035,13 @@ const StarCard = memo(function StarCard({
   const sheetLeft = Math.round(zoneW * 0.65);
   const planeW = zoneW * zoneUnits(sheet.zones.length) + sheetLeft * 2;
 
-  /* Stars outside the viewport are not operable until panned into view
-     (drag, search): keep them out of the tab order and the
-     accessibility tree while off-view. Synced only when the pan
-     settles — never per drag frame, so panning stays transform-only. */
+  /* Stars whose 44px button is not fully inside the viewport are
+     not operable until panned into view (drag, search): keep them
+     out of the tab order and the accessibility tree while off-view
+     or half-clipped at an edge — with clusters pulled close, a
+     neighbouring star peeking in at the edge is a visual cue, not
+     a half-cut tap target. Synced only when the pan settles —
+     never per drag frame, so panning stays transform-only. */
   const [visibleStarIds, setVisibleStarIds] = useState<Set<number> | null>(null);
   const syncVisibleStars = () => {
     if (size.w === 0 || size.h === 0) return;
@@ -6021,7 +6058,7 @@ const StarCard = memo(function StarCard({
       if (!pos) continue;
       const sx = pan.x + (sheetLeft + pos.x * zoneW) * sc;
       const sy = pan.y + pos.y * planeH * sc;
-      if (sx >= 0 && sx <= size.w && sy >= 0 && sy <= size.h) {
+      if (sx >= 22 && sx <= size.w - 22 && sy >= 22 && sy <= size.h - 22) {
         ids.add(id);
       }
     }
@@ -6225,7 +6262,7 @@ const StarCard = memo(function StarCard({
      Normal height keeps the looser margin the entry pulse uses. */
   const inFlareRect = (sx: number, sy: number) =>
     skyExpanded
-      ? sx >= 6 && sx <= size.w - 6 && sy >= 6 && sy <= size.h - 130
+      ? sx >= -24 && sx <= size.w + 24 && sy >= -24 && sy <= size.h - 130
       : sx >= -24 && sx <= size.w + 24 && sy >= -24 && sy <= size.h + 24;
 
   /* A sheet's opening view: rest on one zone — 今天 by default (the
@@ -7337,7 +7374,7 @@ const StarCard = memo(function StarCard({
                 [
                   { kind: "today" as const, label: "今天", dot: "#ffffff", glow: "0 0 8px 2px rgba(255,255,255,0.8)" },
                   { kind: "recent" as const, label: "近期", dot: "#6EA8FF", glow: "0 0 8px 2px rgba(110,168,255,0.65)" },
-                  { kind: "later" as const, label: "以后", dot: "#D9C491", glow: "0 0 5px 1px rgba(217,196,145,0.5)" },
+                  { kind: "later" as const, label: "以后", dot: "#D9C491", glow: "0 0 8px 2px rgba(217,196,145,0.65)" },
                 ]
               ).map((k) => {
                 const active =
@@ -7550,13 +7587,18 @@ function StarZone({
               : kind === "recent"
                 ? "#6EA8FF"
                 : "#D9C491";
+        /* 三类星光晕统一尺寸，只以颜色区分（逾期同尺寸淡朱砂）。 */
         const glow = done
           ? "none"
-          : todayish
-            ? `0 0 13px 3.5px ${overdue ? "rgba(232,160,140,0.55)" : "rgba(255,255,255,0.6)"}, 0 0 3px 1px ${color}`
-            : kind === "recent"
-              ? "0 0 13px 3.5px rgba(110,168,255,0.5), 0 0 3px 1px #6EA8FF"
-              : "0 0 13px 3.5px rgba(227,201,138,0.55), 0 0 3px 1px #E3C98A";
+          : `0 0 13px 3.5px ${
+              overdue
+                ? "rgba(232,160,140,0.55)"
+                : todayish
+                  ? "rgba(255,255,255,0.6)"
+                  : kind === "recent"
+                    ? "rgba(110,168,255,0.5)"
+                    : "rgba(227,201,138,0.55)"
+            }, 0 0 3px 1px ${color}`;
         const meta = reminderMeta(i);
         const pastYear =
           !done && i.scheduledAt !== null && sh(i.scheduledAt).y < sh(now).y;
@@ -7628,10 +7670,10 @@ function StarZone({
                       overdue
                         ? "rgba(240,180,158,0.9)"
                         : todayish
-                          ? "rgba(255,255,255,0.95)"
+                          ? "rgba(255,255,255,0.9)"
                           : kind === "recent"
-                            ? "rgba(140,180,255,0.88)"
-                            : "rgba(232,205,140,0.88)"
+                            ? "rgba(140,180,255,0.9)"
+                            : "rgba(232,205,140,0.9)"
                     }
                   />
                 </span>
@@ -8046,7 +8088,7 @@ const ItemRow = memo(function ItemRow({
             if (!done) onCompleteFlash(item.id);
             run(
               () => api.completeItem({ id: item.id, done: !done }),
-              done ? `已恢复到今天：${item.title}` : `已完成：${item.title}`,
+              done ? `已恢复：${item.title}` : `已完成：${item.title}`,
             );
           }}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:opacity-70"
@@ -8308,10 +8350,6 @@ function StarDetailCard({
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const done = item.status === "done";
   const overdue = !done && item.scheduledAt !== null && item.scheduledAt < startOfDay(now);
-  /* Snooze moves a future-dated item past its own date, never pulls
-     it back to tomorrow — label it 延1天/延一周 so the words match. */
-  const futureDated =
-    item.scheduledAt !== null && dayDiff(item.scheduledAt, now) > 0;
   const cat = categoryOf(categories, item.category);
   const meta = [
     reminderMeta(item),
@@ -8405,15 +8443,16 @@ function StarDetailCard({
                 </button>
               )}
               <div className="flex gap-2">
-                {snooze(
-                  futureDated ? "延1天" : "明天",
-                  "tomorrow",
-                  futureDated ? `已延后1天：${item.title}` : `已延后到明天：${item.title}`,
-                )}
-                {snooze(
-                  futureDated ? "延一周" : "下周",
-                  "nextWeek",
-                  futureDated ? `已延后一周：${item.title}` : `已延后到下周：${item.title}`,
+                {item.scheduledAt !== null && item.scheduledAt > startOfDay(now) + DAY - 1 ? (
+                  <>
+                    {snooze("延1天", "tomorrow", `已延1天：${item.title}`)}
+                    {snooze("延一周", "nextWeek", `已延一周：${item.title}`)}
+                  </>
+                ) : (
+                  <>
+                    {snooze("明天", "tomorrow", `已延后到明天：${item.title}`)}
+                    {snooze("下周", "nextWeek", `已延后到下周：${item.title}`)}
+                  </>
                 )}
               </div>
               <button
@@ -8430,14 +8469,14 @@ function StarDetailCard({
               {done ? (
                 <button
                   type="button"
-                  aria-label={`恢复到今天：${item.title}`}
+                  aria-label={`恢复：${item.title}`}
                   onClick={() => {
-                    run(() => api.completeItem({ id: item.id, done: false }), `已恢复到今天：${item.title}`);
+                    run(() => api.completeItem({ id: item.id, done: false }), `已恢复：${item.title}`);
                     onClose();
                   }}
                   className="min-h-12 flex-1 rounded-full bg-white text-[15px] font-semibold text-[#161A22] active:bg-white/85"
                 >
-                  恢复到今天
+                  恢复
                 </button>
               ) : (
                 <>
@@ -8558,8 +8597,6 @@ function ItemMenu({
   const meta = [...new Set(metaParts.filter(Boolean))].join(" · ");
   const pastYear =
     !done && item.scheduledAt !== null && sh(item.scheduledAt).y < sh(now).y;
-  const futureDated =
-    item.scheduledAt !== null && dayDiff(item.scheduledAt, now) > 0;
 
   const doRun = (
     fn: () => Promise<{ ok: boolean; message: string | null }>,
@@ -8612,17 +8649,17 @@ function ItemMenu({
       {done ? (
         <button
           type="button"
-          aria-label={`恢复到今天：${item.title}`}
+          aria-label={`恢复：${item.title}`}
           onClick={() =>
             doRun(
               () => api.completeItem({ id: item.id, done: false }),
-              `已恢复到今天：${item.title}`,
+              `已恢复：${item.title}`,
             )
           }
           className="mt-3 flex min-h-12 w-full items-center justify-center gap-1.5 rounded-full bg-[#101C3E] text-[15px] font-semibold text-white active:opacity-85"
         >
           <UndoIcon size={16} />
-          恢复到今天
+          恢复
         </button>
       ) : (
         <div className="mt-3 flex gap-2">
@@ -8674,21 +8711,36 @@ function ItemMenu({
                 `已延到今年：${item.title}`,
                 true,
               )}
-            {chip(
-              futureDated ? "延1天" : "明天",
-              () => api.snoozeItem({ id: item.id, kind: "tomorrow" }),
-              futureDated ? `已延后1天：${item.title}` : `已延后到明天：${item.title}`,
-            )}
-            {chip(
-              futureDated ? "延2天" : "2天后",
-              () => api.snoozeItem({ id: item.id, kind: "twoDays" }),
-              futureDated ? `已延后2天：${item.title}` : `已延后到 2 天后：${item.title}`,
-            )}
-            {chip(
-              futureDated ? "延一周" : "下周",
-              () => api.snoozeItem({ id: item.id, kind: "nextWeek" }),
-              futureDated ? `已延后一周：${item.title}` : `已延后到下周：${item.title}`,
-            )}
+            {(() => {
+              const future =
+                item.scheduledAt !== null &&
+                item.scheduledAt > startOfDay(now) + DAY - 1;
+              return (
+                <>
+                  {chip(
+                    future ? "延1天" : "明天",
+                    () => api.snoozeItem({ id: item.id, kind: "tomorrow" }),
+                    future
+                      ? `已延1天：${item.title}`
+                      : `已延后到明天：${item.title}`,
+                  )}
+                  {chip(
+                    future ? "延2天" : "2天后",
+                    () => api.snoozeItem({ id: item.id, kind: "twoDays" }),
+                    future
+                      ? `已延2天：${item.title}`
+                      : `已延后到 2 天后：${item.title}`,
+                  )}
+                  {chip(
+                    future ? "延一周" : "下周",
+                    () => api.snoozeItem({ id: item.id, kind: "nextWeek" }),
+                    future
+                      ? `已延一周：${item.title}`
+                      : `已延后到下周：${item.title}`,
+                  )}
+                </>
+              );
+            })()}
             {item.pool !== "someday" &&
               chip(
                 "以后",
@@ -8862,8 +8914,8 @@ function EditSheet({
               aria-pressed={selected}
               onClick={() => {
                 setSched(q.value);
-                /* 以后（不设日期）and repeat can't coexist: the server
-                   would silently re-date it to tomorrow. */
+                /* 以后（不设日期）与重复不能同时成立：选以后即取消重复，
+                   不再保存时被悄悄改成明天。 */
                 if (q.value === null) setRepeat("none");
               }}
               className={chip(selected)}
@@ -8892,7 +8944,9 @@ function EditSheet({
           }
           onChange={(e) => {
             const v = e.target.value ? new Date(`${e.target.value}T09:00:00+08:00`).getTime() : null;
-            setSched(v !== null && Number.isFinite(v) ? v : null);
+            const next = v !== null && Number.isFinite(v) ? v : null;
+            setSched(next);
+            if (next === null) setRepeat("none");
           }}
           className={`mono min-h-[42px] w-full rounded-[14px] border border-[#E9EDF3] bg-[#FAFBFC] px-3.5 text-[13.5px] ${
             sched === null ? "text-transparent" : "text-[#161A22]"
