@@ -64,7 +64,7 @@ export function Widget() {
             value={`${today.length} 件`}
             caption={
               compact
-                ? `${next.title} · 今天`
+                ? next.title
                 : `下一件：${next.title}${
                     next.scheduledAt !== null
                       ? ` · ${rel(next.scheduledAt, now)}`

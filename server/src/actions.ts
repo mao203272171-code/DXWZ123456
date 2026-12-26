@@ -334,7 +334,50 @@ export function parseCapture(rawInput: string, now: number): {
     // Day words
     const dowMap: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
     const todayDow = shParts(now).dow;
-    const dayPatterns: Array<[RegExp, () => void, ("nextWeek" | "weekday" | "relDays")?]> = [
+    const dayPatterns: Array<
+      [
+        RegExp,
+        () => void,
+        (
+          | "nextWeek"
+          | "weekday"
+          | "relDays"
+          | "relWeeks"
+          | "monthsLater"
+          | "nextMonth"
+          | "monthEnd"
+          | "weekend"
+          | "nextWeekend"
+          | "nextNextWeek"
+        )?,
+      ]
+    > = [
+      /* 下周末/下下周 must precede the plain 下周 pattern, or 下周末
+         parses as 下周 and leaves a stray 「末」 in the title. */
+      [/下个?周末/, () => { dayOffset = 7; defaultHour = 9; }, "nextWeekend"],
+      [/(?:这|本)?个?周末/, () => { dayOffset = 0; defaultHour = 9; }, "weekend"],
+      [
+        /下下(?:周|星期)([一二三四五六日天])?/,
+        () => { dayOffset = 14; defaultHour = 9; },
+        "nextNextWeek",
+      ],
+      /* 下个月（5号/底） and 月底 land on a concrete date next/this
+         month; X个月后 / 半个月后 count months from today. */
+      [/下个?月(?:底|(\d{1,2})\s*[号日])?/, () => { defaultHour = 9; }, "nextMonth"],
+      /* (?:这个?|本)?月底， not (?:这个月|本月)?月底： the latter only
+         strips 月底 out of 这个月底/本月底， leaving 这/本 in the title. */
+      [/(?:这个?|本)?月底/, () => { defaultHour = 9; }, "monthEnd"],
+      [/半个?月后/, () => { dayOffset = 15; defaultHour = 9; }],
+      [new RegExp(`${NUM}\\s*个月后`), () => { defaultHour = 9; }, "monthsLater"],
+      /* 一周后 / 两周后 / 过三周 = 7×N days. */
+      [
+        new RegExp(`(?:过\\s*)?${NUM}\\s*(?:周|星期)后|过\\s*${NUM}\\s*(?:周|星期)`),
+        () => { dayOffset = 7; defaultHour = 9; },
+        "relWeeks",
+      ],
+      /* 这两天 ≈ 2 天后， 这几天 ≈ 3 天后 (both land in 近期). */
+      [/这两三?天/, () => { dayOffset = 2; defaultHour = 9; }],
+      [/这几天/, () => { dayOffset = 3; defaultHour = 9; }],
       /* 过两天 = 2 天后， 过几天 ≈ 3 天后 (both land in 近期), plus
          the general X天后 / 过一周 forms. Groups: 1 = 几 or the
          过X天 number's outer capture, 2 = its inner NUM, 3 = the
@@ -371,17 +414,38 @@ export function parseCapture(rawInput: string, now: number): {
       ],
     ];
     const yearMatch = raw.match(
-      /(20\d{2})\s*年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?|明年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?/,
+      /(20\d{2})\s*年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?|明年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?|今年(?:\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*[日号])?)?/,
     );
     if (yearMatch && yearMatch[0]) {
-      const y = yearMatch[1] ? parseInt(yearMatch[1], 10) : shParts(now).y + 1;
-      const moRaw = yearMatch[2] ?? yearMatch[4];
-      const dRaw = yearMatch[3] ?? yearMatch[5];
+      const y = yearMatch[1]
+        ? parseInt(yearMatch[1], 10)
+        : shParts(now).y + (yearMatch[0].startsWith("明年") ? 1 : 0);
+      const moRaw = yearMatch[2] ?? yearMatch[4] ?? yearMatch[6];
+      const dRaw = yearMatch[3] ?? yearMatch[5] ?? yearMatch[7];
       const mo = moRaw ? parseInt(moRaw, 10) : 1;
       const d = dRaw ? parseInt(dRaw, 10) : 1;
       if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-        absolute = { y, mo: mo - 1, d };
+        const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+        absolute = { y, mo: mo - 1, d: Math.min(d, dim) };
         removals.push([yearMatch.index ?? 0, (yearMatch.index ?? 0) + yearMatch[0].length]);
+      }
+    }
+    /* Bare month-day (1月5号): this year when still ahead, next year
+       once it has passed. Digit before 月 keeps 每月5号 (repeat) and
+       下个月5号 (nextMonth pattern below) out of this branch. */
+    if (!absolute && repeat === "none") {
+      const md = raw.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[号日]/);
+      if (md && md[0] && md[1] && md[2]) {
+        const mo = parseInt(md[1], 10);
+        const d = parseInt(md[2], 10);
+        if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+          const p = shParts(now);
+          let y = p.y;
+          const dim = (yy: number) => new Date(Date.UTC(yy, mo, 0)).getUTCDate();
+          if (wall(y, mo - 1, Math.min(d, dim(y)), 9, 0) < startOfToday(now)) y += 1;
+          absolute = { y, mo: mo - 1, d: Math.min(d, dim(y)) };
+          removals.push([md.index ?? 0, (md.index ?? 0) + md[0].length]);
+        }
       }
     }
     if (!absolute && repeat === "none") for (const [re, apply, kind] of dayPatterns) {
@@ -405,6 +469,30 @@ export function parseCapture(rawInput: string, now: number): {
           const n = numVal(m[2] ?? m[3] ?? "");
           dayOffset = n !== null && n >= 1 ? Math.min(n, 365) : 3;
         }
+      } else if (kind === "relWeeks") {
+        const n = numVal(m[1] ?? m[2] ?? "");
+        dayOffset = n !== null && n >= 1 ? Math.min(n, 52) * 7 : 7;
+      } else if (kind === "weekend") {
+        // This Saturday; on Sunday the weekend is still today.
+        dayOffset = todayDow === 0 ? 0 : 6 - todayDow;
+      } else if (kind === "nextWeekend") {
+        const daysToNextMon = ((8 - todayDow) % 7) || 7;
+        dayOffset = daysToNextMon + 5;
+      } else if (kind === "nextNextWeek") {
+        const target = m[1] ? (dowMap[m[1]] ?? 1) : 1;
+        const daysToNextMon = ((8 - todayDow) % 7) || 7;
+        dayOffset = daysToNextMon + 7 + ((target + 6) % 7);
+      } else if (kind === "monthsLater" || kind === "nextMonth" || kind === "monthEnd") {
+        const p = shParts(now);
+        const addMonths = kind === "monthsLater" ? Math.min(numVal(m[1] ?? "") ?? 1, 24) : kind === "nextMonth" ? 1 : 0;
+        const moTotal = p.mo + addMonths;
+        const y = p.y + Math.floor(moTotal / 12);
+        const mo = ((moTotal % 12) + 12) % 12;
+        const dim = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+        let d = Math.min(p.d, dim);
+        if (kind === "monthEnd" || (kind === "nextMonth" && m[0].includes("底"))) d = dim;
+        else if (kind === "nextMonth" && m[1]) d = Math.min(parseInt(m[1], 10), dim);
+        absolute = { y, mo, d };
       }
       removals.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
       break;
@@ -929,10 +1017,15 @@ export const Actions = {
           .where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       } else {
         const [row] = await db.select().from(schema.items).where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
+        /* 恢复到今天 means today: a future-dated completion restored
+           with its old date landed back in 近期/以后, not today. */
         const sched =
-          row?.scheduledAt !== null && row?.scheduledAt !== undefined && row.scheduledAt < startOfToday(now)
-            ? null
-            : (row?.scheduledAt ?? null);
+          row?.scheduledAt !== null &&
+          row?.scheduledAt !== undefined &&
+          row.scheduledAt >= startOfToday(now) &&
+          row.scheduledAt <= endOfToday(now)
+            ? row.scheduledAt
+            : dayAt(now, 0, 9, 0);
         await db
           .update(schema.items)
           .set({ status: "open", completedAt: null, pool: "today", scheduledAt: sched, updatedAt: now })
@@ -960,13 +1053,17 @@ export const Actions = {
       if (args.id !== null) {
         const row = rows.find((r) => r.id === args.id);
         if (!row) return { ok: false, message: "这件事已经不在了" };
-        const sched =
-          row?.scheduledAt !== null && row?.scheduledAt !== undefined && row.scheduledAt > endOfToday(now)
-            ? null
-            : (row?.scheduledAt ?? null);
+        /* Focusing a future item must not erase its date. */
+        const sched = row.scheduledAt;
+        const pool: Pool =
+          sched !== null
+            ? sched <= endOfToday(now)
+              ? "today"
+              : "inbox"
+            : "today";
         await db
           .update(schema.items)
-          .set({ isCurrent: 1, pool: "today", scheduledAt: sched, status: "open", updatedAt: now })
+          .set({ isCurrent: 1, pool, scheduledAt: sched, status: "open", updatedAt: now })
           .where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
       }
       ctx.invalidateQueries();
@@ -990,7 +1087,7 @@ export const Actions = {
           row.scheduledAt >= startOfToday(now) &&
           row.scheduledAt <= endOfToday(now)
             ? row.scheduledAt
-            : null;
+            : dayAt(now, 0, 9, 0);
         await db
           .update(schema.items)
           .set({ pool: "today", scheduledAt: sched, status: "open", completedAt: null, updatedAt: now })
@@ -1116,6 +1213,9 @@ export const Actions = {
       const rows = await db.select().from(schema.items).where(eq(schema.items.ownerKey, key));
       const row = rows.find((r) => r.id === args.id);
       if (!row) return { ok: false, message: "这件事已经不在了" };
+      if (row.status === "done") {
+        return { ok: false, message: "已完成的事不能星标置顶，先恢复再置顶" };
+      }
       if (row.starred === 1) {
         await db.update(schema.items).set({ starred: 0, updatedAt: now }).where(and(eq(schema.items.id, args.id), eq(schema.items.ownerKey, key)));
         ctx.invalidateQueries();
@@ -1341,7 +1441,13 @@ export const Actions = {
   updateSettings: defineAction({
     description: "保存邮箱提醒与提醒偏好设置（只更新传入的字段）。",
     request: z.object({
-      email: z.string().trim().email("邮箱格式不对").max(120).optional(),
+      // Empty string clears the address; anything else must be an email.
+      email: z
+        .string()
+        .trim()
+        .max(120)
+        .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "邮箱格式不对")
+        .optional(),
       dueEmail: z.boolean().optional(),
       advanceEmail: z.boolean().optional(),
       dailySummary: z.boolean().optional(),
@@ -1358,7 +1464,11 @@ export const Actions = {
     async handler(ctx, args) {
       const key = ownerKey(ctx);
       const db = ctx.db<typeof schema>();
-      await ensureSettings(ctx, key);
+      const existing = await ensureSettings(ctx, key);
+      const nextEmail = args.email !== undefined ? args.email : existing.email;
+      if (args.dailySummary && !nextEmail) {
+        throw new Error("先填收件邮箱，再开启每日汇总");
+      }
       const patch: Partial<SettingsRow> = { updatedAt: Date.now() };
       if (args.email !== undefined) patch.email = args.email;
       if (args.dueEmail !== undefined) patch.dueEmail = args.dueEmail ? 1 : 0;

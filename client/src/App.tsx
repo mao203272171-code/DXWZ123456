@@ -5234,6 +5234,15 @@ function MePage({
   };
   const saveEmail = () => {
     const v = email.trim();
+    /* Empty = clear the address (and switch the summary off with it,
+       so 已开启 never claims mail is going nowhere). */
+    if (!v) {
+      setEmailError("");
+      setEmailDirty(false);
+      setEmailEditing(false);
+      save({ email: "", dailySummary: false });
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
       setEmailError("邮箱格式不对，检查一下再保存。");
       return;
@@ -5415,7 +5424,14 @@ function MePage({
               tint="#FBF3DF"
               color="#C9932B"
               checked={settings.dailySummary}
-              onChange={(v) => save({ dailySummary: v })}
+              onChange={(v) => {
+                if (v && !settings.email) {
+                  setEmailEditing(true);
+                  setEmailError("先填收件邮箱，再开启每日汇总。");
+                  return;
+                }
+                save({ dailySummary: v });
+              }}
             />
             {settings.dailySummary && (
               <div className="flex min-h-[50px] items-center gap-3 border-b border-[#F0F2F6] py-2.5">
@@ -5841,7 +5857,7 @@ const StarCard = memo(function StarCard({
       const group = ordered.filter((i) => zoneFor(i) === zone);
       const open = group.filter((i) => i.status === "open");
       let shown = group;
-      if (!skyExpanded && zone !== "today" && open.length > CAP) {
+      if (!skyExpanded && open.length > CAP) {
         const ranked = [...open].sort((a, b) => {
           const ra = capRank(a);
           const rb = capRank(b);
@@ -6005,7 +6021,7 @@ const StarCard = memo(function StarCard({
       if (!pos) continue;
       const sx = pan.x + (sheetLeft + pos.x * zoneW) * sc;
       const sy = pan.y + pos.y * planeH * sc;
-      if (sx >= -22 && sx <= size.w + 22 && sy >= -22 && sy <= size.h + 22) {
+      if (sx >= 0 && sx <= size.w && sy >= 0 && sy <= size.h) {
         ids.add(id);
       }
     }
@@ -7537,7 +7553,7 @@ function StarZone({
         const glow = done
           ? "none"
           : todayish
-            ? `0 0 18px 5px ${overdue ? "rgba(232,160,140,0.55)" : "rgba(255,255,255,0.6)"}, 0 0 4px 1.5px ${color}`
+            ? `0 0 13px 3.5px ${overdue ? "rgba(232,160,140,0.55)" : "rgba(255,255,255,0.6)"}, 0 0 3px 1px ${color}`
             : kind === "recent"
               ? "0 0 13px 3.5px rgba(110,168,255,0.5), 0 0 3px 1px #6EA8FF"
               : "0 0 13px 3.5px rgba(227,201,138,0.55), 0 0 3px 1px #E3C98A";
@@ -8292,6 +8308,10 @@ function StarDetailCard({
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const done = item.status === "done";
   const overdue = !done && item.scheduledAt !== null && item.scheduledAt < startOfDay(now);
+  /* Snooze moves a future-dated item past its own date, never pulls
+     it back to tomorrow — label it 延1天/延一周 so the words match. */
+  const futureDated =
+    item.scheduledAt !== null && dayDiff(item.scheduledAt, now) > 0;
   const cat = categoryOf(categories, item.category);
   const meta = [
     reminderMeta(item),
@@ -8385,8 +8405,16 @@ function StarDetailCard({
                 </button>
               )}
               <div className="flex gap-2">
-                {snooze("明天", "tomorrow", `已延后到明天：${item.title}`)}
-                {snooze("下周", "nextWeek", `已延后到下周：${item.title}`)}
+                {snooze(
+                  futureDated ? "延1天" : "明天",
+                  "tomorrow",
+                  futureDated ? `已延后1天：${item.title}` : `已延后到明天：${item.title}`,
+                )}
+                {snooze(
+                  futureDated ? "延一周" : "下周",
+                  "nextWeek",
+                  futureDated ? `已延后一周：${item.title}` : `已延后到下周：${item.title}`,
+                )}
               </div>
               <button
                 type="button"
@@ -8530,6 +8558,8 @@ function ItemMenu({
   const meta = [...new Set(metaParts.filter(Boolean))].join(" · ");
   const pastYear =
     !done && item.scheduledAt !== null && sh(item.scheduledAt).y < sh(now).y;
+  const futureDated =
+    item.scheduledAt !== null && dayDiff(item.scheduledAt, now) > 0;
 
   const doRun = (
     fn: () => Promise<{ ok: boolean; message: string | null }>,
@@ -8645,19 +8675,19 @@ function ItemMenu({
                 true,
               )}
             {chip(
-              "明天",
+              futureDated ? "延1天" : "明天",
               () => api.snoozeItem({ id: item.id, kind: "tomorrow" }),
-              `已延后到明天：${item.title}`,
+              futureDated ? `已延后1天：${item.title}` : `已延后到明天：${item.title}`,
             )}
             {chip(
-              "2天后",
+              futureDated ? "延2天" : "2天后",
               () => api.snoozeItem({ id: item.id, kind: "twoDays" }),
-              `已延后到 2 天后：${item.title}`,
+              futureDated ? `已延后2天：${item.title}` : `已延后到 2 天后：${item.title}`,
             )}
             {chip(
-              "下周",
+              futureDated ? "延一周" : "下周",
               () => api.snoozeItem({ id: item.id, kind: "nextWeek" }),
-              `已延后到下周：${item.title}`,
+              futureDated ? `已延后一周：${item.title}` : `已延后到下周：${item.title}`,
             )}
             {item.pool !== "someday" &&
               chip(
@@ -8830,7 +8860,12 @@ function EditSheet({
               type="button"
               aria-label={`归到：${q.label}`}
               aria-pressed={selected}
-              onClick={() => setSched(q.value)}
+              onClick={() => {
+                setSched(q.value);
+                /* 以后（不设日期）and repeat can't coexist: the server
+                   would silently re-date it to tomorrow. */
+                if (q.value === null) setRepeat("none");
+              }}
               className={chip(selected)}
             >
               {q.label}
